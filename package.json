@@ -17,7 +17,18 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
-    }
+    },
+    "./v1": {
+      "import": {
+        "types": "./dist/v1.d.ts",
+        "default": "./dist/v1.js"
+      },
+      "require": {
+        "types": "./dist/v1.d.cts",
+        "default": "./dist/v1.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -40,16 +51,16 @@
   "scripts": {
     "build": "tsup && tsc -p tsconfig.build.json && node scripts/cts-types.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run test:codec && npm run test:dynamodb && npm run test:compliance && npm run test:tina",
+    "test": "npm run test:codec && npm run test:v3 && npm run test:v1",
     "test:codec": "tsx test/codec.ts",
-    "test:dynamodb": "tsx test/dynamodb.ts",
-    "test:compliance": "tsx test/compliance.ts",
-    "test:tina": "tsx test/tina.ts",
     "dynamodb-local": "docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory",
-    "prepublishOnly": "npm run typecheck && npm run build"
+    "prepublishOnly": "npm run typecheck && npm run build",
+    "test:v3": "tsx test/dynamodb.ts && tsx test/compliance.ts",
+    "test:v1": "LEVEL_API=1 tsx test/dynamodb.ts && LEVEL_API=1 tsx test/compliance.ts && LEVEL_API=1 tsx test/tina.ts"
   },
   "dependencies": {
-    "abstract-level": "^1.0.4",
+    "abstract-level": "^3.1.1",
+    "abstract-level-1": "npm:abstract-level@^1.0.4",
     "module-error": "^1.0.2"
   },
   "peerDependencies": {
@@ -60,7 +71,8 @@
     "@tinacms/graphql": "^4.1.0",
     "@types/node": "^26.6.12",
     "@types/tape": "^5.8.1",
-    "memory-level": "^1.0.0",
+    "memory-level": "^3.1.0",
+    "memory-level-1": "npm:memory-level@^1.0.0",
     "tape": "^5.11.0",
     "tsup": "^8.5.1",
     "tsx": "^4.23.15",

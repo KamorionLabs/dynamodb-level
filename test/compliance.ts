@@ -1,10 +1,10 @@
-// abstract-level v1 compliance suite, run against DynamoDB Local.
+// abstract-level compliance suite of the major under test (LEVEL_API), run against DynamoDB Local.
 import { createRequire } from 'node:module'
 import test from 'tape'
-import { ensureTable, factory } from './helpers.js'
+import { api, ensureTable, factory } from './helpers.js'
 
 const require = createRequire(import.meta.url)
-const suite = require('abstract-level/test')
+const suite = require(api === '1' ? 'abstract-level-1/test' : 'abstract-level/test')
 
 await ensureTable()
 

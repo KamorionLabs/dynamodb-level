@@ -1,15 +1,21 @@
 # dynamodb-level
 
-An [`abstract-level`](https://github.com/Level/abstract-level) v1 database backed by one Amazon
-DynamoDB table.
+An [`abstract-level`](https://github.com/Level/abstract-level) database backed by one Amazon
+DynamoDB table. No VPC, no cluster, no external service: a natural store for AWS Lambda.
+
+Two entry points, sharing the same DynamoDB mapping and table layout:
+
+| Import | Implements | For |
+|---|---|---|
+| `dynamodb-level` | `abstract-level` 3 | current Level ecosystem (`get()` yields `undefined`, `has()`, `seek()`, abort signals) |
+| `dynamodb-level/v1` | `abstract-level` 1 | consumers still on `abstract-level` 1, such as TinaCMS |
+
+Both pass the `abstract-level` compliance suite of their major version. Since they store data the
+same way, a table written through one entry point can be read through the other.
 
 The first use case is the index of a self-hosted [TinaCMS](https://tina.io/docs/self-hosted/overview)
-backend. TinaCMS accepts any `abstract-level` v1 database as its `databaseAdapter`, but ships
-adapters only for Upstash Redis and MongoDB. With this one, a TinaCMS backend on AWS Lambda needs
-no VPC, no cluster and no external service: on-demand DynamoDB costs next to nothing at CMS scale.
-
-The package itself has nothing TinaCMS-specific and passes the `abstract-level` v1 compliance
-suite.
+backend: TinaCMS accepts any `abstract-level` 1 database as its `databaseAdapter`, but ships
+adapters only for Upstash Redis and MongoDB. On-demand DynamoDB costs next to nothing at CMS scale.
 
 ## Install
 
@@ -20,12 +26,27 @@ npm install dynamodb-level @aws-sdk/client-dynamodb
 Node.js 20 or later. `@aws-sdk/client-dynamodb` v3 is a peer dependency, so the AWS Lambda runtime
 or your application provides it.
 
+## Use
+
+```ts
+import { DynamoDBLevel } from 'dynamodb-level'
+
+const db = new DynamoDBLevel({ tableName: 'app-data', namespace: 'orders', valueEncoding: 'json' })
+
+await db.put('order:42', { total: 12 })
+await db.get('order:404')                // undefined
+await db.has('order:42')                 // true, without reading the value
+for await (const [key, value] of db.iterator({ gte: 'order:', lt: 'order;' })) { /* ... */ }
+```
+
 ## Use with TinaCMS
+
+TinaCMS (`@tinacms/graphql`) depends on `abstract-level` 1: import from `dynamodb-level/v1`.
 
 ```ts
 // tina/database.ts
 import { createDatabase, createLocalDatabase } from '@tinacms/datalayer'
-import { DynamoDBLevel } from 'dynamodb-level'
+import { DynamoDBLevel } from 'dynamodb-level/v1'
 import { GitHubProvider } from 'tinacms-gitprovider-github' // or any Git provider
 
 const isLocal = process.env.TINA_PUBLIC_IS_LOCAL === 'true'
@@ -66,7 +87,7 @@ new DynamoDBLevel({
 ```
 
 `consistentRead` can also be passed per call: `db.get(key, { consistentRead: false })`, and the
-same on `getMany()` and the iterators.
+same on `getMany()`, `has()`, `hasMany()` and the iterators.
 
 ## Table and IAM
 
@@ -113,8 +134,7 @@ as the single byte `0x00`, which sorts before every other key.
 | Key length | 512 UTF-16 code units (1024-byte DynamoDB sort key) | `LEVEL_INVALID_KEY` |
 | Value size | about 400 KB after gzip (DynamoDB item limit) | `LEVEL_INVALID_VALUE` |
 | Atomic batch | 100 distinct keys (`TransactWriteItems`), 4 MB in total | above: written non-atomically, or `LEVEL_NOT_SUPPORTED` with `atomicBatches: 'strict'` |
-| Snapshots | none: iterators read page by page and see concurrent writes | |
-| `seek()` | not supported in v0.1 | |
+| Snapshots | none, implicit or explicit: iterators read page by page and see concurrent writes | `db.snapshot()` throws `LEVEL_NOT_SUPPORTED` |
 
 Other notes:
 
@@ -128,6 +148,11 @@ Other notes:
   exponential backoff; after `maxRetries` the call fails with `LEVEL_IO_ERROR` and the number of
   operations left.
 - Any other DynamoDB error is reported as `LEVEL_IO_ERROR`, with the AWS error as `cause`.
+- `seek()` (abstract-level 3 entry point) restarts the Query at the target, within the original
+  range; already yielded entries still count towards `limit`.
+- An iterator's `signal` (abstract-level 3) aborts the DynamoDB request in flight and rejects
+  with an `AbortError` (`LEVEL_ABORTED`).
+- `has()` and `hasMany()` project the key only, so they read no value.
 
 ## Cost
 
@@ -141,14 +166,15 @@ each document and each index entry once. See
 ```sh
 npm install
 npm run dynamodb-local   # DynamoDB Local in Docker on port 8000
-npm test                 # codec, DynamoDB behaviour, abstract-level suite, TinaCMS end to end
+npm test                 # codec, then for abstract-level 3 and 1: DynamoDB behaviour and the
+                         # compliance suite, plus TinaCMS end to end on the v1 entry point
 ```
 
 Without Docker, DynamoDB Local also runs from its jar
 (`java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory`).
 `DYNAMODB_ENDPOINT` (default `http://localhost:8000`) and `DYNAMODB_TABLE` select the target.
 `PAGE_SIZE` sets the page size of the compliance run (default 3, to cross page boundaries
-everywhere).
+everywhere). `LEVEL_API=1` runs a test file against the `dynamodb-level/v1` entry point.
 
 The TinaCMS test indexes a small content folder with the real `@tinacms/graphql` engine, runs
 list queries with filters, sorts and pagination plus a mutation, and compares every answer with

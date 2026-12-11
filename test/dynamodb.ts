@@ -1,15 +1,14 @@
 // Behaviour specific to the DynamoDB mapping: ordering, size limits, batches, retries.
 import test from 'tape'
 import { BatchWriteItemCommand, BatchGetItemCommand, GetItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { MemoryLevel } from 'memory-level'
-import { DynamoDBLevel, encodeKey, MAX_KEY_CODE_UNITS } from '../src/index.js'
+import { encodeKey, MAX_KEY_CODE_UNITS } from '../src/codec.js'
 import { SAMPLE_KEYS, LONE_SURROGATES } from './fixtures.js'
-import { client, ensureTable, factory, nextNamespace, tableName } from './helpers.js'
+import { api, client, DynamoDBLevel, ensureTable, factory, getOrUndefined, MemoryLevel, nextNamespace, tableName } from './helpers.js'
 
 await ensureTable()
 
 
-async function seed (db: DynamoDBLevel | MemoryLevel<string, string>, keys: string[]): Promise<void> {
+async function seed (db: any, keys: string[]): Promise<void> {
   await db.batch(keys.map(key => ({ type: 'put' as const, key, value: `v:${key}` })))
 }
 
@@ -18,7 +17,7 @@ async function seed (db: DynamoDBLevel | MemoryLevel<string, string>, keys: stri
 // differs for characters outside the BMP (they sort after U+FFFF there).
 test('iteration order and ranges match memory-level (utf8 store)', async t => {
   const db = factory({ pageSize: 2 })
-  const mem = new MemoryLevel<string, string>({ storeEncoding: 'utf8' })
+  const mem = new MemoryLevel({ storeEncoding: 'utf8' })
   await seed(db, SAMPLE_KEYS)
   await seed(mem, SAMPLE_KEYS)
   // Lone surrogates in keys only (values are plain ASCII here).
@@ -71,8 +70,8 @@ test('iteration order and ranges match memory-level (utf8 store)', async t => {
 test('sublevels with the TinaCMS separator', async t => {
   const db = factory({ pageSize: 2 })
   const opts = { separator: '\u001D', valueEncoding: 'json' } as const
-  const posts = db.sublevel<string, any>('posts', opts)
-  const pages = db.sublevel<string, any>('pages', opts)
+  const posts = db.sublevel('posts', opts)
+  const pages = db.sublevel('pages', opts)
   await posts.batch([
     { type: 'put', key: 'b.md', value: { title: 'B' } },
     { type: 'put', key: 'a.md', value: { title: 'A' } },
@@ -169,7 +168,7 @@ test('batch: transaction, large batch, duplicates', async t => {
   ])
   t.equal(await db.get('dup'), '3', 'last operation on a key wins')
   await db.batch([{ type: 'put', key: 'dup2', value: '1' }, { type: 'del', key: 'dup2' }, { type: 'put', key: 'x', value: 'x' }])
-  t.equal(await db.get('dup2').catch((e: any) => e.code), 'LEVEL_NOT_FOUND', 'put then del deletes')
+  t.equal(await getOrUndefined(db, 'dup2'), undefined, 'put then del deletes')
 
   const strict = new DynamoDBLevel({ tableName, namespace: db.namespace, client, atomicBatches: 'strict' })
   try {
@@ -237,3 +236,46 @@ test('open fails on a missing table or a wrong schema', async t => {
   t.equal(skip.status, 'open', 'skipTableCheck opens without DescribeTable')
   await skip.close()
 })
+
+if (api === '3') {
+  test('abstract-level 3: get yields undefined, has and hasMany read no value', async t => {
+    const db = factory({ compressThreshold: 16 })
+    await db.batch([
+      { type: 'put', key: 'a', value: 'x'.repeat(64) },
+      { type: 'put', key: 'b', value: 'b' }
+    ])
+    t.equal(await db.get('missing'), undefined, 'get of a missing key')
+    t.equal(await db.has('a'), true, 'has on a compressed value')
+    t.equal(await db.has('missing'), false)
+    t.same(await db.hasMany(['b', 'missing', 'a', 'b']), [true, false, true, true], 'hasMany keeps order and duplicates')
+
+    const requests: any[] = []
+    const spy = { send: async (command: any) => { requests.push(command.input); return await client.send(command) } }
+    const probe = new DynamoDBLevel({ tableName, namespace: db.namespace, client: spy as any, skipTableCheck: true })
+    await probe.has('a')
+    await probe.hasMany(['a', 'b'])
+    t.equal(requests[0].ProjectionExpression, '#sk', 'has projects the key only')
+    t.equal(requests[1].RequestItems[tableName].ProjectionExpression, '#sk', 'hasMany projects the key only')
+    await probe.close()
+    await db.close()
+  })
+
+  test('abstract-level 3: aborting a signal stops an iterator between pages', async t => {
+    const db = factory({ pageSize: 2 })
+    await db.batch(Array.from({ length: 10 }, (_, i) => ({ type: 'put', key: `k${i}`, value: String(i) })))
+    const ac = new AbortController()
+    const it = db.iterator({ signal: ac.signal })
+    t.same(await it.next(), ['k0', '0'], 'first entry read')
+    await it.next()
+    ac.abort()
+    try {
+      await it.next()
+      t.fail('expected an AbortError')
+    } catch (err) {
+      t.equal((err as any).code, 'LEVEL_ABORTED')
+      t.equal((err as any).name, 'AbortError')
+    }
+    await it.close()
+    await db.close()
+  })
+}

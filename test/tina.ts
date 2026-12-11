@@ -4,9 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'tape'
-import { MemoryLevel } from 'memory-level'
+import { MemoryLevel } from 'memory-level-1'
 import { buildSchema, createDatabase, FilesystemBridge, resolve } from '@tinacms/graphql'
 import { ensureTable, factory } from './helpers.js'
+
+// TinaCMS depends on abstract-level 1: this test runs with LEVEL_API=1 (dynamodb-level/v1).
+if (process.env.LEVEL_API !== '1') throw new Error('Run test/tina.ts with LEVEL_API=1')
 
 await ensureTable()
 

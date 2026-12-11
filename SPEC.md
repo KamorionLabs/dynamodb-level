@@ -220,8 +220,8 @@ and CloudFormation examples in `examples/`.
 
 ## 9. Roadmap
 
-- `_seek`, S3 offload for large values, `abstract-level` v2 when TinaCMS moves to it, optional
-  per-namespace metrics.
+- S3 offload for large values, optional per-namespace metrics. `_seek` and `abstract-level` 3
+  shipped in v0.2.0 (section 11); drop the v1 entry point once TinaCMS moves to `abstract-level` 3.
 
 ## 10. Implementation notes (v0.1.0)
 
@@ -250,3 +250,17 @@ and CloudFormation examples in `examples/`.
 - **Tests run** (DynamoDB Local 3.3.2, Node 25): codec 43 assertions, DynamoDB behaviour 85,
   `abstract-level` suite 3772 (page sizes 3 and 100), TinaCMS end to end 13
   (`@tinacms/graphql` 4.1.0).
+
+## 11. abstract-level 3 (v0.2.0)
+
+- Two entry points over one DynamoDB mapping (`src/core.ts`, no abstract-level import):
+  `dynamodb-level` implements `abstract-level` 3, `dynamodb-level/v1` keeps `abstract-level` 1 for
+  TinaCMS (`@tinacms/graphql` still depends on `^1.0.4`). The v1 package is a dependency under the
+  npm alias `abstract-level-1`. Same table layout, so both read each other's data.
+- abstract-level 3 changes handled: promise private API, `get()` yields `undefined`, `has()` and
+  `hasMany()` (key-only projection), `seek()` (no longer optional in the 3.x suite: the cursor
+  restarts its Query at the target, intersected with the original range), iterator `signal`
+  (passed to the AWS SDK as `abortSignal`, rejects with `AbortError` / `LEVEL_ABORTED`).
+- Not supported: implicit and explicit snapshots (DynamoDB has no read snapshot across pages).
+- Verified against DynamoDB Local: abstract-level 3 suite 3722/3722 and abstract-level 1 suite
+  3772/3772, both with page sizes 3 and 100; own tests 94 (v3) and 85 (v1); TinaCMS e2e 13/13 on v1.
