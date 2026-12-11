@@ -1,0 +1,75 @@
+{
+  "name": "dynamodb-level",
+  "version": "0.1.0",
+  "description": "An abstract-level database backed by Amazon DynamoDB, usable as a TinaCMS self-hosted databaseAdapter",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "level",
+    "abstract-level",
+    "dynamodb",
+    "aws",
+    "tinacms",
+    "database"
+  ],
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.build.json && node scripts/cts-types.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test:codec && npm run test:dynamodb && npm run test:compliance && npm run test:tina",
+    "test:codec": "tsx test/codec.ts",
+    "test:dynamodb": "tsx test/dynamodb.ts",
+    "test:compliance": "tsx test/compliance.ts",
+    "test:tina": "tsx test/tina.ts",
+    "dynamodb-local": "docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "abstract-level": "^1.0.4",
+    "module-error": "^1.0.2"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.400.0"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@tinacms/graphql": "^4.1.0",
+    "@types/node": "^26.6.12",
+    "@types/tape": "^5.8.1",
+    "memory-level": "^1.0.0",
+    "tape": "^5.11.0",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KamorionLabs/dynamodb-level.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Table and namespace-scoped managed policy for dynamodb-level
+
+Parameters:
+  TableName:
+    Type: String
+    Default: cms-index
+  Namespace:
+    Type: String
+    Default: 'acme-site:staging'
+
+Resources:
+  IndexTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: B }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      SSESpecification:
+        SSEEnabled: true
+
+  NamespacePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub 'dynamodb-level access to namespace ${Namespace}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: dynamodb:DescribeTable
+            Resource: !GetAtt IndexTable.Arn
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:BatchGetItem
+              - dynamodb:Query
+              - dynamodb:PutItem
+              - dynamodb:DeleteItem
+              - dynamodb:BatchWriteItem
+            Resource: !GetAtt IndexTable.Arn
+            Condition:
+              ForAllValues:StringEquals:
+                dynamodb:LeadingKeys:
+                  - !Ref Namespace
+
+Outputs:
+  TableName:
+    Value: !Ref IndexTable
+  PolicyArn:
+    Value: !Ref NamespacePolicy
